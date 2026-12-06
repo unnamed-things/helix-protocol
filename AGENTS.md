@@ -37,7 +37,7 @@ go test -race ./...
   reused arena, reads reuse their batch buffer, reader and inflater, and
   `Config.ReusePackets` with `Release` reuses the structs of hot packets. `WriteRaw` +
   `RawOK` take packets encoded once for many players; `Config.FromServer` is a
-  client's connection (no 812 packet batch limit). A value handed to the `IO`
+  client's connection (no 812 packet batch limit). `SetProtocol` switches the version a server speaks once the client's first packet told it. A value handed to the `IO`
   interface by pointer from a local escapes to the heap on every packet: keep such
   values in the packet or struct.
   A packet the pool knows but cannot decode comes back from `ReadPacket` as a

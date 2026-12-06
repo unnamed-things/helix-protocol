@@ -97,6 +97,8 @@ type Conn struct {
 	converted []packet.Packet
 	// latest is true when no conversion is needed.
 	latest bool
+	// ownPool is set when Pool came from Protocol, so SetProtocol changes it too.
+	ownPool bool
 
 	identity atomic.Pointer[login.IdentityData]
 	client   atomic.Pointer[login.ClientData]
@@ -127,13 +129,14 @@ func New(t Transport, conf Config) *Conn {
 	if conf.Protocol == nil {
 		conf.Protocol = version.Latest
 	}
-	if conf.Pool == nil {
+	ownPool := conf.Pool == nil
+	if ownPool {
 		conf.Pool = conf.Protocol.Packets(true)
 	}
 	if conf.Log == nil {
 		conf.Log = slog.Default()
 	}
-	c := &Conn{t: t, conf: conf, log: conf.Log, shared: conf.Shared, latest: conf.Protocol == version.Latest, dec: packet.NewDecoder(t), enc: packet.NewEncoder(t), done: make(chan struct{})}
+	c := &Conn{t: t, conf: conf, log: conf.Log, shared: conf.Shared, latest: conf.Protocol == version.Latest, ownPool: ownPool, dec: packet.NewDecoder(t), enc: packet.NewEncoder(t), done: make(chan struct{})}
 	if conf.FromServer {
 		c.dec.DisableBatchPacketLimit()
 	}
@@ -270,6 +273,23 @@ func (c *Conn) ReadPacket() (packet.Packet, error) {
 			continue
 		}
 		c.converted = c.conf.Protocol.ConvertToLatest(pk, c)
+	}
+}
+
+// SetProtocol changes the Minecraft version spoken on the wire, for a server that learns
+// the client's version from its first packet (RequestNetworkSettings, or Login before
+// 1.19.30). The pool changes with it unless Config.Pool was set. Call it from the reading
+// goroutine before the Conn is shared, and before any packet of the new version is read or
+// written. Nil means version.Latest.
+func (c *Conn) SetProtocol(p version.Protocol) {
+	if p == nil {
+		p = version.Latest
+	}
+	c.omu.Lock()
+	defer c.omu.Unlock()
+	c.conf.Protocol, c.latest = p, p == version.Latest
+	if c.ownPool {
+		c.conf.Pool = p.Packets(true)
 	}
 }
 
